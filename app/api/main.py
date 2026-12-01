@@ -3695,7 +3695,10 @@ def confirm_recurring(rid: int, body: RecurringAction):
     from app import sync
 
     r = _recurring_or_404(rid)
-    day = db.recurring_due(r, body.month)
+    # kayıt günü: vade, ama vadeden ÖNCE onaylandıysa (maaş erken yattı, kira erken ödendi) bugün — para o gün hareket
+    # etti. Gelecek tarihli kayıt, vadeden önce elle güncellenen bakiyenin (çapa) üstüne yeniden eklenirdi (çift sayım).
+    # Dönem (month) onaylanan dönem kalır; "bugün" bakiye çapasının varsayılan günüyle aynı saat (date.today())
+    day = min(db.recurring_due(r, body.month), date.today().isoformat())
     eid = db.create_entry({
         "entry_date": day, "month": body.month, "description": r["description"],
         "amount": body.amount if body.amount is not None else db.planned_amount(r, body.month), "kind": r["kind"],
