@@ -65,7 +65,7 @@ def test_missing_salary_months(client, tmpdb):
     assert ins and ins[0]["title"].startswith("7 ayda") and "Aralık 2025 – Haziran 2026" in ins[0]["detail"]
 
 
-def test_salary_estimated_for_months_without_statement(client, tmpdb):
+def test_salary_estimated_for_months_without_statement(client, tmpdb, bugun_2026):
     from app import finance
 
     client.post("/api/recurring", json={"description": "Maaş", "amount": 200000, "kind": "gelir",

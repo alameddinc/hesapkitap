@@ -98,6 +98,15 @@ def dondur(monkeypatch):
 
 
 @pytest.fixture()
+def bugun_2026(dondur):
+    """Bugün 1 Aralık 2026. Sabit 2026 tarihleriyle kurulmuş, saati hiç dondurmayan testler için: gerçek saatle
+    ileride kırılırlardı (zekât yılı 21 Aralık 2026'da doluyor, 12 aylık pencereler Ocak / Şubat 2027'de kayıyor)."""
+    from datetime import date
+
+    dondur(date(2026, 12, 1))
+
+
+@pytest.fixture()
 def tmpdb(tmp_path, monkeypatch):
     from app import db
 
