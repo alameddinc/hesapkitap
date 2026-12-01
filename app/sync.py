@@ -479,13 +479,19 @@ def attach_recurring_row(c, data: dict, r: dict) -> int | None:
         return None
     d, amount = date.fromisoformat(r["date"]), data["amount"]
     rejects = _rejects(c)
+    by_id = {x["id"]: x for x in recs}
     best = None
     for m in db.rows(c.execute(
             "SELECT * FROM entries WHERE recurring_id IN (%s) AND import_hash IS NULL AND skipped = 0 "
             "AND linked_txn_id IS NULL AND wallet_id IS NULL AND debt_id IS NULL "
             "AND COALESCE(payment, '') NOT IN ('kredi_karti', 'kart', 'altin_bozdurma', 'altin') "
             "AND id NOT IN (SELECT entry_id FROM entry_matches)" % ",".join("?" * len(recs)), [x["id"] for x in recs])):
+        # vadeden önce onaylanan kayıt onay günü tarihlidir (confirm_recurring): satır vadesine yakınsa da aynı ödeme
+        # (ayda bir kalem; haftalık / 2 haftalıkta dönemin tek vadesi yok)
+        rec_m = dict(by_id[m["recurring_id"]])
         gap = abs((date.fromisoformat(m["entry_date"]) - d).days)
+        if not db.FREQ_DAYS.get(rec_m.get("frequency") or ""):
+            gap = min(gap, abs((date.fromisoformat(db.recurring_due(rec_m, m["month"])) - d).days))
         if gap > RECURRING_DAYS or (m["id"], f"h:{r['hash']}") in rejects:
             continue
         if data.get("account_id") and m["account_id"] and m["account_id"] != data["account_id"]:
