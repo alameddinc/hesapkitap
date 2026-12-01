@@ -92,7 +92,7 @@ def test_last_charge_closes_until_new_charge(dizi, tmpdb):
     assert _sub(dizi)["charged_after_cancel"] == round(2 * 149.90, 2)
 
 
-def test_new_charge_after_refund_request_is_critical_again(dizi, tmpdb):
+def test_new_charge_after_refund_request_is_critical_again(dizi, tmpdb, bugun_2026):
     dizi.post("/api/subscriptions/after-cancel", json={"merchant": _merchant(), "action": "iade_istedim"})
     _load(tmpdb, [(date(2026, 12, 20), [(date(2026, 12, 5), DESC, 149.90)])])
     [a] = _alerts(date(2026, 12, 25))

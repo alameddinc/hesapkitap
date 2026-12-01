@@ -45,7 +45,7 @@ def test_app_data_and_debts_hanefi(client, tmpdb):
     assert _person(client.get("/api/zakat").json(), "Ben")["total"] == 705000
 
 
-def test_hawl_payments_and_next_year(client, tmpdb):
+def test_hawl_payments_and_next_year(client, tmpdb, bugun_2026):
     me = _person(client.get("/api/zakat").json(), "Ben")["id"]
     assert client.post(f"/api/zakat/people/{me}/payments", json={"amount": 10}).status_code == 422  # yıl yok
     client.post("/api/zakat/assets", json={"person_id": me, "kind": "TRY", "quantity": 1000000})
@@ -394,7 +394,7 @@ def test_bank_at_uses_account_id_rename_safe(client, tmpdb):
                                                       for d, v in before.items()}
 
 
-def test_correcting_hawl_start_keeps_payments_in_their_year(client, tmpdb):
+def test_correcting_hawl_start_keeps_payments_in_their_year(client, tmpdb, bugun_2026):
     """I8: yıl başlangıcı elle düzeltilince (3 gün) bu yılın ve geçmiş yılın ödemeleri kendi yıllarında kalır; tam bir
     kameri yıl geri/ileri almak zinciri değiştirmez, ödemelere dokunulmaz."""
     from app import zakat

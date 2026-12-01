@@ -1,4 +1,6 @@
 """Ortak deftere var olan hesapla katılma / ayrılma (app/book_join.py, yetenek book_join). Veriler uydurmadır."""
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -7,7 +9,9 @@ OWN = {"X-HK-Book": "kendi"}
 
 
 def _entry(desc, amount=45):
-    return {"entry_date": "2026-10-05", "description": desc, "amount": amount, "kind": "gider",
+    # tarih bugüne göre: ücretsiz pakette yalnız bu dönem + geçen dönem listelenir (plans.FREE_HISTORY_MONTHS); sabit
+    # Ekim tarihi Aralık'ta pencereden çıkıyordu
+    return {"entry_date": date.today().isoformat(), "description": desc, "amount": amount, "kind": "gider",
             "category": "Market & Gıda", "payment": "nakit"}
 
 

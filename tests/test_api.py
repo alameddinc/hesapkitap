@@ -128,7 +128,7 @@ def test_occurrence_when_salary_after_cycle_day(client, tmpdb):
     assert s["totals"]["income"] == 1000 and s["pending"]["count"] == 0
 
 
-def test_variable_salary(client, tmpdb):
+def test_variable_salary(client, tmpdb, bugun_2026):
     """Brüt maaş: net her ay değişir. Onaylarken gerçek tutar, ileriki aylar için aya özel tutar."""
     from datetime import date
 

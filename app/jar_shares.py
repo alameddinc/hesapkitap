@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from datetime import date
+from datetime import date, datetime, timezone
 
 from app.jar_goal import INITIAL_NOTES, _add_months
 
@@ -111,11 +111,28 @@ def split(target: float | None, people: list[dict], scale: int = 100) -> dict[in
     return out
 
 
+def _joined_month(created_at) -> str:
+    """Katılma ayı, YEREL takvimle. jar_people.created_at SQL CURRENT_TIMESTAMP'tir (UTC); "bu ay" ise yerel
+    (date.today()). Dilimlenmiş UTC ayı, ayın ilk gecesi 00:00–03:00 (Türkiye) eklenen kişiyi önceki ayda katılmış
+    sayıp o ayın payını eksik yazıyordu."""
+    if not created_at:
+        return date.today().isoformat()[:7]
+    s = str(created_at)
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return s[:7]
+    if len(s) > 10 and dt.tzinfo is None:  # saatli ve dilimsiz: UTC
+        dt = dt.replace(tzinfo=timezone.utc)
+    if dt.tzinfo is not None:
+        dt = dt.astimezone()  # sürecin saat dilimi (date.today() ile aynı)
+    return f"{dt.year:04d}-{dt.month:02d}"
+
+
 def _start_month(p: dict, moves: list[dict], exempt: set) -> str:
     own = [m["move_date"][:7] for m in moves if m.get("person_id") == p["id"] and _counted(m)]
     own += [ym for (pid, ym) in exempt if pid == p["id"]]
-    created = str(p.get("created_at") or date.today().isoformat())[:7]
-    return min([created, *own])
+    return min([_joined_month(p.get("created_at")), *own])
 
 
 def _active_in(p: dict, ym: str, start: str) -> bool:

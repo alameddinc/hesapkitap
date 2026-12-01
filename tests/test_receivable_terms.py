@@ -5,11 +5,19 @@ import re
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from tests.test_debt_plan import _all_strings, _banned_in
 from tests.test_debt_schedule import _restructure_in
 
 TODAY = date(2026, 11, 10)
 PLAN = {"plan_installment": 1000, "plan_count": 3, "plan_start": "2026-11", "plan_day": 12}
+
+
+@pytest.fixture(autouse=True)
+def _bugun(dondur):
+    """Senaryolar Kasım 2026'da kurulu: bugün de TODAY (gerçek saatle Aralık'ta Kasım taksiti gecikmiş sayılıyordu)."""
+    dondur(TODAY)
 
 
 def _debt(client, did):

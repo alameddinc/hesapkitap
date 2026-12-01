@@ -11,7 +11,7 @@ def _e(client, d, amount, who="Ev Sahibi", cat="Kira & Aidat", kind="gider", des
                                       "category": cat, "payment": "havale" if kind == "gider" else None, "counterparty": who})
 
 
-def test_rent_suggested_accepted_and_new_payment_attaches(client, tmpdb):
+def test_rent_suggested_accepted_and_new_payment_attaches(client, tmpdb, bugun_2026):
     for m, amt in [("05", 30000), ("06", 30000), ("07", 35000), ("08", 35000), ("09", 35000)]:
         _e(client, f"2026-{m}-17", amt)
     _e(client, "2026-10-17", 5000)
