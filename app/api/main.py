@@ -4191,7 +4191,10 @@ class AccountPatch(BaseModel):
 @app.get("/api/accounts")
 def accounts():
     """Seçim listeleri için: banka/nakit hesapları (bakiyesi bilinmeyenler dahil) ve yemek/hediye kartları."""
-    return {"accounts": [{"id": a["id"], "name": a["name"], "kind": a["kind"], "current": a["current"]} for a in db.list_accounts()],
+    # as_of: bakiyenin girildiği gün (bilinmiyorsa None). İstemci "o bakiyede zaten var mı?" ve "hangi hesaba girdi?"
+    # sorularını buna göre sorar; alan yokken o sorular hiç çıkmıyordu.
+    return {"accounts": [{"id": a["id"], "name": a["name"], "kind": a["kind"], "current": a["current"], "as_of": a.get("as_of")}
+                         for a in db.list_accounts()],
             "wallets": [{"id": w["id"], "name": w["name"], "card_type": w["card_type"], "current": w["current"]}
                         for w in db.list_wallets()]}
 
