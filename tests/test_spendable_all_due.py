@@ -13,11 +13,18 @@ from app.parsers.base import PURCHASE, Statement, Transaction
 
 
 @pytest.fixture(autouse=True)
-def _genis_ufuk(monkeypatch):
+def _genis_ufuk(monkeypatch, dondur):
     """Bu dosya Ödemelerden sonra kalemlerinin kuralını sınar; TEK UFUK (spend_horizon, lead 16.11) bugünün takvimine
     bağlı olduğundan burada sabit ve geniş (bugün + 400 gün, yalnız içinde bulunulan dönem); ufuk kuralı
-    tests/test_spendable_horizon.py'de sabit tarihlerle."""
+    tests/test_spendable_horizon.py'de sabit tarihlerle.
+
+    Bugün de sabit (T): kayma toleransları takvime bağlı. Önceki dönemin girilmemiş düzenli gideri vadesinden 15 gün
+    sonrasına kadar "gecikti" diye düşülür (db.TRANSFER_LATE_DAYS), yatmamış maaşı 5 iş günü "bekliyor" kalır
+    (finance.SALARY_GRACE_DAYS); kira 28'i / maaş 26'sı ile gerçek saatte her ayın ilk günlerinde tutarlar iki katına
+    çıkıyordu (1 Aralık 2026). Tolerans kuralları tests/test_kayma_senaryolari.py ve test_spendable_horizon.py'de."""
     from datetime import timedelta as _td
+
+    dondur(T)
 
     from app import finance as _f
 
@@ -27,7 +34,7 @@ def _genis_ufuk(monkeypatch):
 
 CARD = "4543***1234"
 CARD_B = "5400***9602"
-T = date.today()
+T = date(2026, 11, 18)  # ay ortası Çarşamba: önceki dönemin kira / maaş toleransı dışında (bkz. _genis_ufuk)
 CASH = 100000.0
 INST, SUB = 1250.0, 150.0
 OLD_KEYS = ["cash", "card_debt", "pending_cards", "payable", "reserved", "zakat_due"]

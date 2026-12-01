@@ -13,6 +13,13 @@ RESTRUCTURE = [r"yapılandır", r"taksitlendir", r"ertele", r"refinans", r"borç
                r"öteleme", r"vade(yi|sini)?\s*uzat", r"borcunu\s*böl"]
 
 
+@pytest.fixture(autouse=True)
+def _bugun(dondur):
+    """Senaryolar Kasım 2026'da kurulu (plan başlangıcı 2026-11): bugün de TODAY. Gerçek saatle Aralık'ta Kasım taksiti
+    "geçmiş eksik" sayılıp due_now iki taksit oluyordu (db.list_debts → debt_schedule.info(bugün))."""
+    dondur(TODAY)
+
+
 def _restructure_in(text: str) -> list[str]:
     return [p for p in RESTRUCTURE if re.search(p, _low(text))]
 

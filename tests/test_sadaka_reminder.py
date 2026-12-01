@@ -510,14 +510,17 @@ def test_text_scan_tone():
     assert "hayırlı cumalar" in text
 
 
-def test_ratio_current_month_counts_expected_income(client, tmpdb):
+def test_ratio_current_month_counts_expected_income(client, tmpdb, dondur):
     """12.11 cihaz testi: maaş henüz yatmadan ayın küçük geliri kadar sadaka %100 görünüyordu; bu ayın tabanına
     gelmemiş sabit gelir (Özet "Beklenen" / Planlama ile aynı kaynak) eklenir."""
     from app import finance, sadaka_reminder as sr
 
     # bugün sabit: maaş günü ayın son 5 gününe düşerse (SALARY_EARLY_DAYS) maaş SONRAKİ dönemin geliri sayılır
     # (db.salary_lead) ve bu ayın beklenen geliri olmaz; gerçek tarihle 26.11'de kırmızıydı
+    # saat de dondurulur: ratio gerçekleşen geliri finance.transactions(None) ile (bugün = gerçek saat) toplar; ay
+    # dönünce Kasım "geçmiş dönem" olur, girilmemiş maaş tahmini gelir sayılıp beklenenle iki kez toplanırdı
     today = date(2026, 11, 10)
+    dondur(today)
     cur = finance.current_period(today)
     day = 20  # maaş günü bugünden sonra: henüz yatmadı
     assert client.post("/api/recurring", json={"description": "ORNEK AS MAAS", "amount": 40000, "kind": "gelir",

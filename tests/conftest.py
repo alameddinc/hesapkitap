@@ -85,6 +85,19 @@ def _isolated_db(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
+def dondur(monkeypatch):
+    """dondur(gün): app.* modüllerinde date.today() o gün (tests/test_gercek_gun_tekrari.freeze). Sabit takvim tarihiyle
+    kurulan test bununla koşar; yoksa ay / yıl dönünce kırılır (1 Aralık 2026: 19 test). Dondurmadan önce uygulama
+    modülleri yüklenir (sonradan yüklenen modül gerçek saati görürdü). SQL'in CURRENT_TIMESTAMP'i dondurulmaz."""
+    def _dondur(d):
+        import app.api.main  # noqa: F401 - bütün app.* modülleri yüklensin
+        from tests.test_gercek_gun_tekrari import freeze
+
+        freeze(monkeypatch, d)
+    return _dondur
+
+
+@pytest.fixture()
 def tmpdb(tmp_path, monkeypatch):
     from app import db
 

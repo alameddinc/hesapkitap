@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 from tests.test_storage import FakeS3, ENDPOINT, SECRET  # noqa: F401 - sahte nesne deposu
 
 CONSENT = ["kosullar", "acik_riza"]
-ENTRY = {"entry_date": "2026-10-02", "description": "Market", "amount": 100, "kind": "gider",
+# tarih bugüne göre: geri alınan hesap ücretsiz pakette; yalnız bu dönem + geçen dönem listelenir (FREE_HISTORY_MONTHS)
+ENTRY = {"entry_date": datetime.now().date().isoformat(), "description": "Market", "amount": 100, "kind": "gider",
          "category": "Market & Gıda", "payment": "nakit"}
 
 

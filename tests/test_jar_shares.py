@@ -10,6 +10,16 @@ CONSENT = ["kosullar", "acik_riza"]
 NOV = date(2026, 11, 26)
 
 
+def _joined(month="2026-11"):
+    """Katılımcıların katılma ayını sabitle (o anki defterde). Pay hesabı kişinin katıldığı aydan başlar
+    (jar_shares._start_month ← jar_people.created_at, SQL saati; dondur ile dondurulamaz): senaryolar Kasım 2026'da
+    kurulu, gerçek saatle Aralık'ta eklenen kişi Kasım'da henüz katılmamış sayılıyordu. dondur(NOV) ile birlikte."""
+    from app import db
+
+    with db.connect() as c:
+        c.execute("UPDATE jar_people SET created_at = ?", (f"{month}-01 09:00:00",))
+
+
 # ---------------------------------------------------------------- saf hesap
 
 def test_split_equal_with_kurus_remainder_to_one_person():
@@ -55,16 +65,15 @@ def _status(client, jid):
     return next(j for j in client.get("/api/jars").json() if j["id"] == jid)
 
 
-def test_people_shares_contributions_and_status(client, tmpdb, monkeypatch):
-    from app.api import main
-
-    monkeypatch.setattr(main, "date", type("D", (date,), {"today": staticmethod(lambda: NOV)}))
+def test_people_shares_contributions_and_status(client, tmpdb, dondur):
+    dondur(NOV)  # pay değişikliği "bu aydan" yazılır (db._cur_month); katılma ayı için _joined
     jid = client.post("/api/jars", json={"name": "Annemin birikimi"}).json()["id"]
     client.patch(f"/api/jars/{jid}", json={"share_monthly": 3000})
     assert _status(client, jid)["shares"] is None  # katılımcı yok: eski görünüm
     ids = [client.post(f"/api/jars/{jid}/people", json={"name": n}).json()["id"] for n in ("Ayşe", "Mehmet", "Zeynep")]
     assert client.post(f"/api/jars/{jid}/people", json={"name": "ayşe"}).status_code == 409
     assert client.post(f"/api/jars/{jid}/people", json={}).status_code == 422
+    _joined()
     a, m, z = ids
     client.post(f"/api/jars/{jid}/moves", json={"amount": 1000, "person_id": a, "move_date": "2026-11-03"})
     client.post(f"/api/jars/{jid}/moves", json={"amount": 500, "person_id": m, "move_date": "2026-11-05", "outside": True})
@@ -221,8 +230,10 @@ def test_book_member_permissions_and_names(owner):
     assert v.get("/api/jars").status_code == 200
 
 
-def test_push_only_to_app_user_with_own_share_left(owner):
+def test_push_only_to_app_user_with_own_share_left(owner, dondur):
     from app import db, push, system
+
+    dondur(NOV)
 
     _member(owner, "esim")
     esim = system.user_by_name("esim")
@@ -232,6 +243,8 @@ def test_push_only_to_app_user_with_own_share_left(owner):
     pa = owner.post(f"/api/jars/{jid}/people", json={"user_id": adm["id"]}).json()["id"]
     owner.post(f"/api/jars/{jid}/people", json={"user_id": esim["id"]})
     owner.post(f"/api/jars/{jid}/people", json={"name": "Ayşe"})
+    with db.use_space(push._space_of(adm), adm):
+        _joined()
     owner.post(f"/api/jars/{jid}/moves", json={"amount": 1000, "person_id": pa, "move_date": "2026-11-02"})
 
     def run(u, day):
@@ -250,8 +263,10 @@ def test_push_only_to_app_user_with_own_share_left(owner):
         assert "kumbara_pay" in push.TYPES and push.get_prefs(esim["id"])["types"]["kumbara_pay"] is True
 
 
-def test_partial_share_push_text(owner):
+def test_partial_share_push_text(owner, dondur):
     from app import db, push, system
+
+    dondur(NOV)
 
     adm = system.user_by_name("admin")
     jid = owner.post("/api/jars", json={"name": "Ortak hedef"}).json()["id"]
@@ -260,6 +275,7 @@ def test_partial_share_push_text(owner):
     owner.post(f"/api/jars/{jid}/people", json={"name": "Mehmet"})
     owner.post(f"/api/jars/{jid}/moves", json={"amount": 400, "person_id": pa, "move_date": "2026-11-02"})
     with db.use_space(push._space_of(adm), adm):
+        _joined()
         got = push._kumbara_pay(adm, date(2026, 11, 27))
     assert len(got) == 1 and "payından ₺600 kaldı; ₺400 eklendi" in got[0]["body"]
     assert "faiz" not in got[0]["body"].lower()
@@ -425,11 +441,14 @@ def test_dated_share_change_keeps_past_months(client, tmpdb):
     assert client.patch(f"/api/jars/{jid}/people/{a}", json={"share": 10, "from_month": "2026-13"}).status_code == 422
 
 
-def test_gold_jar_shares_in_grams_and_adet(client, tmpdb):
+def test_gold_jar_shares_in_grams_and_adet(client, tmpdb, dondur):
     from app import db
+
+    dondur(NOV)
 
     g = db.create_jar({"name": "Düğün altını", "unit": "ALTIN_24", "share_monthly": 5})
     ids = [db.add_jar_person(g, n) for n in ("Sen", "Ayşe", "Mehmet")]
+    _joined()
     st = _st(tmpdb, g)
     assert st["unit"] == "ALTIN_24" and st["scale"] == 100
     assert [p["share"] for p in st["people"]] == [1.68, 1.66, 1.66]  # 0,01 gr kalanı tek kişiye
@@ -441,6 +460,7 @@ def test_gold_jar_shares_in_grams_and_adet(client, tmpdb):
     c = db.create_jar({"name": "Çeyrek birikimi", "unit": "CEYREK", "share_monthly": 5})
     for n in ("Ayşe", "Mehmet", "Zeynep"):
         db.add_jar_person(c, n)
+    _joined()
     assert [p["share"] for p in _st(tmpdb, c)["people"]] == [3.0, 1.0, 1.0]  # adet: kalan tek kişiye
     pid = _st(tmpdb, c)["people"][0]["id"]
     assert client.patch(f"/api/jars/{c}/people/{pid}", json={"share": 1.5}).status_code == 422
