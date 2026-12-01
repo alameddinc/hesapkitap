@@ -504,3 +504,42 @@ def test_push_mentions_amount_to_complete(owner):
         got = push._kumbara_pay(adm, date(2026, 11, 27))
     assert got[0]["body"] == "Bu ay payın ₺1.000. Ekim'den ₺500 tamamlanacak. Attıysan kumbaraya işle."
     assert not any(w in got[0]["body"].lower() for w in ("borç", "gecik", "geride"))
+
+
+# ---------------------------------------------------------------- ay dönümü: katılma ayı yerel takvimle
+
+@pytest.fixture()
+def istanbul(monkeypatch):
+    """Sürecin saat dilimi Europe/Istanbul (deploy/docker-compose.yml TZ ile aynı; CI UTC koşar)."""
+    import time
+
+    monkeypatch.setenv("TZ", "Europe/Istanbul")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("created,today,due", [
+    ("2026-11-30 22:30:00", date(2026, 12, 1), []),    # 1 Aralık 01:30 Türkiye: Aralık'ta katıldı, Kasım payı yok
+    ("2026-12-31 21:05:00", date(2027, 1, 1), []),     # 1 Ocak 00:05 Türkiye: yıl dönümü
+    ("2026-11-30 20:30:00", date(2026, 12, 1), [{"month": "2026-11", "amount": 1000.0}]),  # 30 Kasım 23:30: Kasım'da
+])
+def test_person_added_in_first_hours_of_month_joins_that_month(tmpdb, istanbul, created, today, due):
+    """created_at UTC yazılır; ay yerel takvimle sayılmalı (yoksa ayın ilk gecesi eklenen kişiye önceki ayın payı
+    "tamamlanacak" diye yazılıyordu)."""
+    jid = tmpdb.create_jar({"name": "Ortak hedef", "share_monthly": 2000})
+    for n in ("Ayşe", "Mehmet"):
+        tmpdb.add_jar_person(jid, n)
+    with tmpdb.connect() as c:
+        c.execute("UPDATE jar_people SET created_at = ? WHERE jar_id = ?", (created, jid))
+    st = jar_shares.status(next(j for j in tmpdb.list_jars(today) if j["id"] == jid), today)
+    assert [p["due"] for p in st["people"]] == [due, due]
+    assert st["month"] == today.strftime("%Y-%m") and [p["share"] for p in st["people"]] == [1000, 1000]
+
+
+def test_joined_month_keeps_date_only_and_bad_values():
+    assert jar_shares._joined_month("2026-11-30") == "2026-11"  # yalnız tarih: dilim çevirisi yok
+    assert jar_shares._joined_month("2026-11") == "2026-11"
+    assert jar_shares._joined_month(None) == date.today().isoformat()[:7]
+
