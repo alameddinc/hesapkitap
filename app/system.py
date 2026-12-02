@@ -400,6 +400,17 @@ CREATE TABLE IF NOT EXISTS incidents (  -- sorun sayacı: tür + kişi (0 = otur
     platform TEXT,
     PRIMARY KEY (kind_id, user_id, day)
 );
+CREATE TABLE IF NOT EXISTS slow_requests (  -- yavaş istek (app/slow_requests.py): yalnız uç kalıbı; kişi / adres / sorgu yok
+    id INTEGER PRIMARY KEY AUTOINCREMENT, -- son KEEP satır tutulur (id sırası = zaman sırası)
+    at TEXT NOT NULL,                    -- UTC
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,                  -- uç kalıbı ("/api/entries/{entry_id}"); eşleşen uç yoksa "-"
+    status INTEGER NOT NULL,             -- 0: yanıt başlamadı (istemci koptu)
+    ms INTEGER NOT NULL,                 -- toplam süre
+    first_ms INTEGER,                    -- yanıtın başlamasına kadar
+    long INTEGER NOT NULL DEFAULT 0      -- doğası gereği uzun uç (belge okuma, yedek): yüksek eşikle kaydedildi
+);
+CREATE INDEX IF NOT EXISTS slow_requests_at ON slow_requests(at);
 CREATE INDEX IF NOT EXISTS incidents_user ON incidents(user_id, day);
 CREATE INDEX IF NOT EXISTS incidents_day ON incidents(day);
 CREATE INDEX IF NOT EXISTS feedback_user ON feedback(user_id, created_at);

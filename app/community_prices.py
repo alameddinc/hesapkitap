@@ -227,14 +227,22 @@ def disagreements(today: date | None = None) -> list[dict]:
                          "AND discounted = 0 AND contributor NOT LIKE 'film-%'", (since,)).fetchall()
         if not comm:
             return []
-        off = c.execute("SELECT chain, group_key, day, price FROM official_prices WHERE day >= ? AND price > 0",
-                        (days[0],)).fetchall()
+        per: dict[tuple[str, str], list] = {}
+        for ch, g, who, p, d in comm:
+            per.setdefault((ch, g), []).append((who, p, d))
+        # resmî fiyat yalnız aday (zincir, grup) çiftleri için okunur: bütün dönemde MIN_CONTRIBUTORS kişisi olmayan
+        # çift hiçbir günün penceresinde eşiği geçemez. 7 günün bütün official_prices satırlarını Python'a çekmek
+        # yerine dizinli (group_key, chain, day) arama.
+        keys = [k for k, rows in per.items() if len({r[0] for r in rows}) >= MIN_CONTRIBUTORS]
+        off = []
+        for i in range(0, len(keys), 200):
+            part = keys[i:i + 200]
+            off += c.execute("SELECT chain, group_key, day, price FROM official_prices WHERE day >= ? AND price > 0 "
+                             "AND (" + " OR ".join(["(group_key = ? AND chain = ?)"] * len(part)) + ")",
+                             (days[0], *(x for ch, g in part for x in (g, ch)))).fetchall()
     offd: dict[tuple[str, str, str], list[float]] = {}
     for ch, g, d, p in off:
         offd.setdefault((ch, g, d), []).append(p)
-    per: dict[tuple[str, str], list] = {}
-    for ch, g, who, p, d in comm:
-        per.setdefault((ch, g), []).append((who, p, d))
     out = []
     for (ch, g), rows in per.items():
         hits, last = 0, None

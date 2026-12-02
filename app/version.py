@@ -749,6 +749,10 @@ CAPABILITIES = (
                               # months ne olursa olsun yalnız ilk dönem (periods en çok 1) ve limited true; Premium /
                               # Aile / kendi sunucun: istenen kadar dönem, limited false. Sınır plan.limits.plan_months
                               # ile aynı satır (Planlama'nın 1 ay kuralı); istemci kalan dönemleri kilitli gösterir
+    "slow_requests",          # GET /api/admin/slow-requests?days (yönetici): eşiği (2 sn; belge okuma / yedek 30 sn) aşan
+                              # isteklerin uç kalıbına göre özeti {threshold_ms, long_threshold_ms, days, total, paths
+                              # [{method, path, long, count, p50_ms, max_ms, first_p50_ms, last_at, last_status}], recent};
+                              # kişi / adres / sorgu yok. GET /api/admin/official-prices: cached_at, cache_ttl_s, ?fresh=1
 )
 
 
