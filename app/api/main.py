@@ -11347,9 +11347,12 @@ ANDROID_PACKAGE = os.environ.get("HESAPKITAP_ANDROID_PACKAGE", "com.alameddinc.h
 
 @app.get("/.well-known/apple-app-site-association", include_in_schema=False)
 def apple_app_site_association():
-    """iOS evrensel bağlantı: /davet/* uygulamayı açar (hash rotası #/kayit evrensel bağlantıda eşleşmez)."""
+    """iOS evrensel bağlantı: /davet/* uygulamayı açar (hash rotası #/kayit evrensel bağlantıda eşleşmez).
+    webcredentials: giriş ekranında şifre yöneticisi (iCloud Anahtar Zinciri ve diğerleri) bu alan adının kayıtlı
+    şifresini önerir ve yeni şifreyi kaydeder; uygulamada aynı alan adı webcredentials: yetkisiyle tanımlı olmalı."""
     body = {"applinks": {"apps": [], "details": [{"appIDs": [IOS_APP_ID], "appID": IOS_APP_ID, "paths": ["/davet/*"],
-                                                    "components": [{"/": "/davet/*", "comment": "davet bağlantısı"}]}]}}
+                                                    "components": [{"/": "/davet/*", "comment": "davet bağlantısı"}]}]},
+            "webcredentials": {"apps": [IOS_APP_ID]}}
     return JSONResponse(body, headers={"Cache-Control": "public, max-age=3600"})
 
 
@@ -11359,7 +11362,8 @@ def android_assetlinks():
     fps = [f.strip().upper() for f in os.environ.get("HESAPKITAP_ANDROID_SHA256", "").split(",") if f.strip()]
     if not fps:
         raise HTTPException(404, errors.GENERIC[404])
-    body = [{"relation": ["delegate_permission/common.handle_all_urls"],
+    # get_login_creds: Android şifre yöneticileri (Google ve diğerleri) uygulamayı bu alan adının şifreleriyle eşler
+    body = [{"relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
              "target": {"namespace": "android_app", "package_name": ANDROID_PACKAGE, "sha256_cert_fingerprints": fps}}]
     return JSONResponse(body, headers={"Cache-Control": "public, max-age=3600"})
 
