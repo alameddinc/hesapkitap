@@ -101,10 +101,12 @@ def test_universal_link_files_and_redirect(client, monkeypatch):
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
     d = r.json()["applinks"]["details"][0]
     assert d["appIDs"] == ["D78HMKA7Z8.com.alameddinc.hesapkitap"] and d["components"][0]["/"] == "/davet/*"
+    assert r.json()["webcredentials"] == {"apps": ["D78HMKA7Z8.com.alameddinc.hesapkitap"]}  # şifre yöneticisi
     assert client.get("/.well-known/assetlinks.json").status_code == 404  # parmak izi yokken
     monkeypatch.setenv("HESAPKITAP_ANDROID_SHA256", "aa:bb:cc, DD:EE:FF")
     a = client.get("/.well-known/assetlinks.json").json()[0]
     assert a["target"]["package_name"] == "com.alameddinc.hesapkitap"
+    assert "delegate_permission/common.get_login_creds" in a["relation"]  # Android şifre yöneticisi
     assert a["target"]["sha256_cert_fingerprints"] == ["AA:BB:CC", "DD:EE:FF"]
     r = client.get("/davet/ab12-cd34-ef56", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "/#/kayit?kod=AB12-CD34-EF56"
