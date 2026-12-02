@@ -51,8 +51,12 @@ _migrate_user_dbs()
 
 @asynccontextmanager
 async def lifespan(_app):
+    from app import slow_requests
+
     task = asyncio.create_task(jobs.scheduler()) if os.environ.get("JOBS_ENABLED", "1") == "1" else None
+    watch = asyncio.create_task(slow_requests.loop_watch())  # olay döngüsü takılırsa kayıt (app/slow_requests.py)
     yield
+    watch.cancel()
     if task:
         task.cancel()
 
@@ -77,6 +81,7 @@ def _heavy(fn):
             return fn(*a, **kw)
         finally:
             _HEAVY.release()
+    run.heavy = True  # doğası gereği uzun uç: yavaş istek kaydı yüksek eşikle bakar (app/slow_requests.py)
     return run
 
 
@@ -1371,17 +1376,47 @@ def ops_alert(body: OpsAlertIn, request: Request):
     return {"ok": True, "sent": push.ops_alert(body.status, body.region, body.text)}
 
 
+# grouping_quality + disagreements pahalı (resmî fiyat tablosunu tarar): süreç içi kısa önbellek. Anahtar sistem
+# veritabanı + gün (disagreements bugüne göre hesaplar). Kilit hesap boyunca tutulur: aynı anda gelen iki istek
+# hesabı iki kez yapmaz (uç sync: iş parçacığı havuzunda koşar, olay döngüsünü tutmaz).
+ADMIN_PRICES_TTL = 600.0
+_admin_prices_cache: dict[tuple[str, str], tuple[float, str, dict, list]] = {}
+_admin_prices_lock = threading.Lock()
+
+
+def _admin_prices_heavy(fresh: bool = False) -> tuple[str, dict, list]:
+    """(cached_at, grouping_quality, disagreements): ADMIN_PRICES_TTL saniye önbellekten; fresh → yeniden hesapla."""
+    import time
+    from datetime import datetime, timezone
+
+    from app import community_prices, product_groups
+
+    key = (system._path(), date.today().isoformat())
+    with _admin_prices_lock:
+        hit = _admin_prices_cache.get(key)
+        if hit and not fresh and time.monotonic() - hit[0] < ADMIN_PRICES_TTL:
+            return hit[1], hit[2], hit[3]
+        at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        quality, dis = product_groups.quality(), community_prices.disagreements()
+        _admin_prices_cache.clear()  # tek giriş yeter (eski gün / eski veritabanı birikmesin)
+        _admin_prices_cache[key] = (time.monotonic(), at, quality, dis)
+        return at, quality, dis
+
+
 @app.get("/api/admin/official-prices")
-def admin_official_prices():
+def admin_official_prices(fresh: bool = False):
     """Resmî fiyat içe aktarımı (BigQuery → official_prices): {configured, last_day, regions, rows, imported_at,
     last_run_at, last_error, last_error_at} (app/price_import_bq.py status) + grouping_quality (app/product_groups.py
     quality: gruplanan ad oranı, kaynaklar, çelişen gruplar, fiyatı 3 kat açılan gruplar, katalog) + disagreements
-    (topluluk ile Market Fiyatı son 7 günün en az 3'ünde %10'dan çok ayrışan zincir × ürün; app/community_prices.py)."""
-    from app import community_prices, price_import_bq, product_groups
+    (topluluk ile Market Fiyatı son 7 günün en az 3'ünde %10'dan çok ayrışan zincir × ürün; app/community_prices.py).
+    grouping_quality ve disagreements en çok ADMIN_PRICES_TTL (10 dk) eskidir: cached_at (UTC) hesaplandığı an,
+    cache_ttl_s süre; ?fresh=1 yeniden hesaplatır."""
+    from app import price_import_bq
 
     _require_admin()
-    return {**price_import_bq.status(), "grouping_quality": product_groups.quality(),
-            "disagreements": community_prices.disagreements()}
+    cached_at, quality, dis = _admin_prices_heavy(fresh)
+    return {**price_import_bq.status(), "grouping_quality": quality, "disagreements": dis,
+            "cached_at": cached_at, "cache_ttl_s": int(ADMIN_PRICES_TTL)}
 
 
 @app.get("/api/admin/app-update")
@@ -11237,6 +11272,17 @@ def incidents_client(request: Request, body: ClientIncidentsIn):
     return {"ok": True, "accepted": n}
 
 
+@app.get("/api/admin/slow-requests")
+def admin_slow_requests(days: int = Query(7, ge=1, le=30)):
+    """Yavaş istekler (app/slow_requests.py; yetenek "slow_requests"): eşiği aşan isteklerin uç kalıbına göre özeti.
+    {threshold_ms, long_threshold_ms, days, total, paths [{method, path, long, count, p50_ms, max_ms, first_p50_ms,
+    last_at, last_status}], recent [{at, method, path, status, ms, first_ms, long}]}. Kişi, adres, sorgu yok."""
+    from app import slow_requests
+
+    _require_admin()
+    return slow_requests.summary(days)
+
+
 @app.get("/api/admin/incidents")
 def admin_incidents(status: Literal["yeni", "inceleniyor", "duzeltildi"] | None = None,
                     severity: Literal["kritik", "uyari", "bilgi"] | None = None, days: int = Query(30, ge=1, le=90)):
@@ -11386,7 +11432,14 @@ from app.body_limit import BodyLimit  # noqa: E402
 
 app.add_middleware(BodyLimit)
 
-# en dışta olmalı (en son eklenen en dışta çalışır): ön istek (OPTIONS) ve 401 yanıtları da CORS başlığı alsın
+# yanıt üretenlerin en dışında olmalı (en son eklenen en dışta çalışır): ön istek (OPTIONS) ve 401 yanıtları da CORS
+# başlığı alsın
 app.add_middleware(CORSMiddleware, allow_origins=APP_ORIGINS, allow_credentials=False, allow_methods=["*"],
                    allow_headers=["Authorization", "Content-Type", "X-HK-Client", "X-Demo-Sid", "X-HK-Book", "Idempotency-Key"],
                    expose_headers=["X-Session-Token", "X-Demo-Sid", "Idempotent-Replayed", "Retry-After"], max_age=86400)
+
+# yavaş istek kaydı (app/slow_requests.py): CORS'un da dışında, isteğin bütün süresini ölçer. Yanıt üretmez, iletilere
+# dokunmaz (yalnız durum kodunu okur); bu yüzden CORS'un dışında olması başlıkları etkilemez.
+from app.slow_requests import SlowLog  # noqa: E402
+
+app.add_middleware(SlowLog)
