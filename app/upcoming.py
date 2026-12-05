@@ -332,7 +332,13 @@ def _before_salary(day: str, kind: str, sal: dict) -> bool:
 
 
 def upcoming(today: date | None = None, days: int = 45, with_next: bool = True) -> dict:
-    today = today or date.today()
+    return _upcoming(today or date.today(), days, with_next)
+
+
+# Hesap önbelleği (finance._memo): defter, izleyen üye ve gün aynıysa bir kez hesaplanır. next_period / salary_plan
+# net_worth'e dayanır: onun defter dışı girdileri (altın/döviz toplamı, zekât kipi; finance._outside) anahtarda.
+@finance._memo(extra=finance._outside)
+def _upcoming(today: date, days: int, with_next: bool) -> dict:
     end = today + timedelta(days=days)
     e_iso, t_iso = end.isoformat(), today.isoformat()
     items: list[dict] = []

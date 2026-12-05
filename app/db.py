@@ -5758,9 +5758,14 @@ def mail_log(limit: int = 50) -> list[dict]:
 
 
 def card_holders() -> list[str]:
-    """Kart ekstrelerindeki kart sahipleri (kendi hesapları arası virmanı tanımak için)."""
-    with connect() as c:
-        return [r[0] for r in c.execute("SELECT DISTINCT card_holder FROM transactions WHERE card_holder <> ''")]
+    """Kart ekstrelerindeki kart sahipleri (kendi hesapları arası virmanı tanımak için). Defter değişmedikçe bir kez
+    okunur: owner_party_transfer her satır için çağırıyordu (Özet açılışında yüzlerce bağlantı + tablo taraması).
+    Süzme yok (üye de sahip de aynı adları görür); çağırana kopya döner."""
+    def load():
+        with connect() as c:
+            return [r[0] for r in c.execute("SELECT DISTINCT card_holder FROM transactions WHERE card_holder <> ''")]
+
+    return list(_cached("card_holders", load))
 
 
 def owner_names() -> list[str]:

@@ -246,6 +246,7 @@ def test_debt_with_jar_note(book, client, monkeypatch):
 
     real = db.jar_reserved
     monkeypatch.setattr(db, "jar_reserved", lambda today=None: {**real(today), "by_debt": {did: 2000.0}})
+    finance._CACHE.clear()  # iç fonksiyon değişti, defter değişmedi: Yaklaşan önbellekten gelmesin
     assert _by(_up(), kind="debt")[0]["note"] == "kumbarada ayrıldı (₺2.000,00)"
 
 
@@ -361,8 +362,10 @@ def test_next_period_jar_funded_debt_excluded(book, client, monkeypatch):
     real = db.jar_reserved
     base = upcoming.upcoming(TODAY, 45)["next_period"]["fixed_noncard"]
     monkeypatch.setattr(db, "jar_reserved", lambda today=None: {**real(today), "by_debt": {did: 5000.0}})
+    finance._CACHE.clear()  # iç fonksiyon değişti, defter değişmedi: Yaklaşan önbellekten gelmesin
     assert upcoming.upcoming(TODAY, 45)["next_period"]["fixed_noncard"] == round(base - 5000.0, 2)
     monkeypatch.setattr(db, "jar_reserved", lambda today=None: {**real(today), "by_debt": {did: 2000.0}})
+    finance._CACHE.clear()
     assert upcoming.upcoming(TODAY, 45)["next_period"]["fixed_noncard"] == round(base - 2000.0, 2)
 
 
