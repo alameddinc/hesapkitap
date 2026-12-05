@@ -128,6 +128,11 @@ def owner_view():
         _OWNER_VIEW.reset(token)
 
 
+def in_owner_view() -> bool:
+    """Şu an owner_view bloğunda mıyız (hesap önbelleği anahtarı: süzülmemiş sonuç üyeninkiyle karışmasın)."""
+    return bool(_OWNER_VIEW.get())
+
+
 def role(u: dict | None = None) -> str:
     u = u or member()
     r = (u or {}).get("book_role")

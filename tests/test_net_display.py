@@ -35,6 +35,7 @@ def test_net_display_subtracts_unbilled_card_estimate(client, tmpdb, monkeypatch
                                "paid_amount": None, "paid_at": None, "status": "tahmini", "in_total": False, "key": "estimate:x"}]
 
     monkeypatch.setattr(finance, "payables", payables)
+    finance._CACHE.clear()  # iç fonksiyon değişti, defter değişmedi: net durum önbellekten gelmesin
     nw = client.get("/api/net-worth").json()
     assert nw["card_estimated"] == 7350.40
     assert nw["net"] == once["net"]  # eski anlam: kesilecek ekstre düşülmez

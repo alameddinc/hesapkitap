@@ -34,6 +34,7 @@ def _jar(monkeypatch, did, amount):
     fake = lambda today=None: {**real(today), "by_debt": {did: amount}}  # noqa: E731
     fake._real = real
     monkeypatch.setattr(db, "jar_reserved", fake)
+    finance._CACHE.clear()  # iç fonksiyon değişti, defter değişmedi: Yaklaşan / net durum önbellekten gelmesin
 
 
 @pytest.fixture()

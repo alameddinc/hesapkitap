@@ -37,19 +37,27 @@ def _db_stamp() -> tuple:
     return db.stamp()
 
 
-def _memo(fn=None, *, zakat: bool = True):
+def _memo(fn=None, *, zakat: bool = True, extra=None):
     """zakat=False: sonuç zekât ayrımına (zakat_split, ?zakat=1) bağlı değil; anahtarda yer almaz. Özet zakat=1 ile,
     Net durum / Ödemeler / Borç planı zakat'sız ister: plan, ödemeler ve satırlar iki kez hesaplanmasın (Özet açılışı).
     Yalnız kategori kırılımına (report_category / _group "category") hiç dokunmayan hesaplarda kullanılır
-    (tests/test_ozet_hiz.py iki kipte aynı sonucu dener)."""
+    (tests/test_ozet_hiz.py iki kipte aynı sonucu dener).
+    extra: defter dosyası DIŞINDAKİ girdilerin değeri (ör. _outside: piyasa fiyatıyla altın/döviz toplamı). Defter
+    damgası bunlar değişince değişmez; değer anahtara girer. Hesap sürerken değiştiyse (anahtar eski değerle kuruldu,
+    sonuç yenisiyle hesaplandı) sonuç saklanmaz: eski anahtarın altına yeni değerle hesaplanmış rakam yazılmaz."""
     if fn is None:
-        return lambda f: _memo(f, zakat=zakat)
+        return lambda f: _memo(f, zakat=zakat, extra=extra)
 
     def wrap(*args, **kwargs):
         u = db.current_user()  # ortak defter üyesi süzülmüş veri görür: sonuç sahibininkiyle karışmasın
         viewer = u["id"] if u and u.get("member_of") else None
+        if viewer is not None and _owner_view():
+            # üyenin isteğinde sahip görünümü (book.owner_view; doğruluk / finans denetimi): süzülmemiş hesap üyenin
+            # anahtarına yazılmaz (yoksa üyenin sonraki okuması gizli kartı / hesabı içeren sonucu alırdı)
+            viewer = (viewer, "sahip-gorunumu")
+        out = extra() if extra else None
         key = (fn.__name__, _db_stamp(), viewer, date.today(), _ZAKAT_SPLIT.get() if zakat else None, repr(args),
-               repr(sorted(kwargs.items())))
+               repr(sorted(kwargs.items())), out)
         # Sonuç yerel değişkende tutulur: başka bir iş parçacığı arada kaydı atsa da KeyError olmaz.
         hit = _CACHE.get(key, _MISS)
         if hit is not _MISS:
@@ -64,11 +72,13 @@ def _memo(fn=None, *, zakat: bool = True):
                 hit = _CACHE.get(key, _MISS)
                 if hit is _MISS:
                     hit = fn(*args, **kwargs)
+                    keep = not extra or extra() == out  # defter dışı girdi hesap sürerken değiştiyse saklama
                     with _LOCKS_GUARD:  # atma ve ekleme tek kilit altında (eşzamanlı yazımlar yarışmasın)
-                        _CACHE[key] = hit
-                        _CACHE.move_to_end(key)
-                        while len(_CACHE) > _CACHE_MAX:
-                            _CACHE.popitem(last=False)
+                        if keep:
+                            _CACHE[key] = hit
+                            _CACHE.move_to_end(key)
+                            while len(_CACHE) > _CACHE_MAX:
+                                _CACHE.popitem(last=False)
                         # tek uçuş kilidi artık gereksiz (sonraki okumalar önbellekten); bekleyenler kendi kopyasını tutar
                         _LOCKS.pop(key, None)
         # çağıran sonucu değiştirse de önbellek bozulmasın
@@ -77,6 +87,24 @@ def _memo(fn=None, *, zakat: bool = True):
         return _copy.deepcopy(hit)
     wrap.__name__, wrap.__doc__, wrap.__wrapped__ = fn.__name__, fn.__doc__, fn
     return wrap
+
+
+def _owner_view() -> bool:
+    from app import book
+
+    return book.in_owner_view()
+
+
+def _outside() -> tuple:
+    """Net durumun defter dosyası DIŞINDAKİ girdileri (_memo extra): altın/döviz toplamı piyasa fiyatıyla hesaplanır
+    (zakat.holdings; fiyat system.db'de, saatte bir yenilenir) ve zekât borcunun sayılıp sayılmayacağı kurulum kipine
+    de bağlıdır (prefs.enabled: barındırılan sürümde açık rıza). İkisi de defter damgasını değiştirmez; net_worth ve
+    ondan türeyen önbellekli hesaplar (cards_summary, upcoming.upcoming) bu değeri anahtarda taşır. Her çağrıda
+    okunur: fiyatın süresi dolduysa arka plan yenilemesini eskisi gibi bu okuma başlatır."""
+    from app import prefs, zakat
+
+    hold = zakat.holdings()
+    return hold["self_total"], hold["family_total"], prefs.enabled("zekat")
 from app.textnorm import legal_key, merchant_name
 
 INCOME = "gelir"
@@ -1223,6 +1251,7 @@ def _latest_statement_per_account() -> dict[str, dict]:
     return latest
 
 
+@_memo(zakat=False)  # 12 çağıran (plan, ödemeler, kartlar, borç planı…) aynı sonucu paylaşır; kategori kırılımı yok
 def card_projection() -> dict:
     """Hesap bazında: kalan taksitler, abonelik tahmini, değişken harcama ortalaması.
     Taksit erken kapama (app/early_close.py): etkin elle kayıtta kalan taksitler seçilen ayda tek satır ("early_close":
@@ -1236,6 +1265,10 @@ def card_projection() -> dict:
     for t in txns:
         by_acc_period[(t["account"], t["period"])].append(t)
     closes = early_close.records()
+    # karttan bağımsız: döngü dışında bir kez (mağaza adayları her kart için yeniden taranıyordu)
+    states = db.subscription_states()
+    cancelled = {m for m, s in states.items() if s["status"] == "iptal"}
+    not_sub = store_subs.excluded_txn_ids()  # mağaza adayında "abonelik değil" / iptal
 
     out = {}
     for acc, st in latest.items():
@@ -1261,9 +1294,6 @@ def card_projection() -> dict:
                     })
 
         subs: dict[str, dict] = {}
-        states = db.subscription_states()
-        cancelled = {m for m, st in states.items() if st["status"] == "iptal"}
-        not_sub = store_subs.excluded_txn_ids()  # mağaza adayında "abonelik değil" / iptal
         for t in cur:
             if t["category"] in SUBSCRIPTION_CATEGORIES and t["txn_type"] == PURCHASE and t["installment_no"] is None:
                 m = merchant_name(t["description"])
@@ -1348,8 +1378,18 @@ def open_cycles(today: date | None = None, proj: dict | None = None, entries: li
     varsa sayılmaz: o harcama zaten ekstrede (card_debt), açık dönemde ikinci kez sayılmasın.
     """
     today = today or date.today()
-    proj = card_projection() if proj is None else proj
-    entries = db.list_entries() if entries is None else entries
+    if proj is None and entries is None:
+        return _open_cycles(today)  # varsayılan girdiler (defterin kendi verisi): bir kez hesaplanır
+    return _open_cycles_calc(today, card_projection() if proj is None else proj,
+                             db.list_entries() if entries is None else entries)
+
+
+@_memo(zakat=False)
+def _open_cycles(today: date) -> dict:
+    return _open_cycles_calc(today, card_projection(), db.list_entries())
+
+
+def _open_cycles_calc(today: date, proj: dict, entries: list[dict]) -> dict:
     latest = _latest_statement_per_account()
     out: dict[str, dict] = {}
     for acc, p in proj.items():
@@ -1498,6 +1538,7 @@ def card_limit(card_no: str, statements: list[dict], manual: dict[str, float], u
             "used_pct": round(max(0.0, used) / limit * 100, 1) if limit else None}
 
 
+@_memo(extra=_outside)  # net_worth'e dayanır: aynı defter dışı girdiler anahtarda
 def cards_summary(today: date | None = None, recent: int = 20) -> dict:
     """Kartlar ekranının açılışı için kart başına özet (tam işlem geçmişini çekmeden): son ekstre (kalan dahil),
     açık dönem (bugüne kadar / kesimde tahmini, kalemleri), kalan taksitler ve abonelikler, son N işlem.
@@ -1507,7 +1548,7 @@ def cards_summary(today: date | None = None, recent: int = 20) -> dict:
     today = today or date.today()
     nw = net_worth(today)
     proj = card_projection()
-    cyc = open_cycles(today, proj)
+    cyc = open_cycles(today)  # proj = card_projection(): varsayılanla aynı girdi, ortak önbellek
     rows = [r for r in transactions(None, today=today) if r["kind"] in CARD_ROW_KINDS]
     sts = {s["id"]: s for s in db.list_statements()}
     manual = db.card_limits()
@@ -1843,7 +1884,7 @@ def _plan(months: int, today: date) -> dict:
     statements = db.list_statements()
     recurring = [{**r, "amount_now": db.planned_amount(r, start)} for r in db.list_recurring()]
     entries = db.list_entries()
-    cycles = open_cycles(today, proj, entries)
+    cycles = open_cycles(today)  # proj ve entries varsayılanla aynı (card_projection(), db.list_entries()): ortak önbellek
     bills = db.list_bills()
     from app import assets as _assets
 
@@ -3239,7 +3280,13 @@ def net_worth(today: date | None = None) -> dict:
     dönemin bitmesine ≤1 gün kaldıysa sonraki dönem sonu) ise düşülür (gecikmiş ve vadesiz dahil). Ufuk sonrası, sonraki
     dönem sonuna kadar vadeliler spendable_later (düşülmez; sonraki dönemin düzenli ödemeleri yok). Ekstresi yüklenmemiş
     döngüye kart ödemesi geldiyse (U2, cycle_payments) o döngünün kesin kısmı ve net_display tahmini ödenen kadar azalır."""
-    today = today or date.today()
+    return _net_worth(today or date.today())
+
+
+# Özet açılışında 3+ çağıran (Özet, Net durum, Kartlar, Yaklaşan, ay özeti): bir kez hesaplanır. Bugün verilse de
+# verilmese de aynı kayıt. Altın/döviz toplamı ve zekât kipi defter dosyasının dışında: anahtarda (_outside).
+@_memo(zakat=False, extra=_outside)
+def _net_worth(today: date) -> dict:
     accounts = db.list_accounts()
     cash = sum(a["current"] for a in accounts if a["current"] is not None)
     statements = db.list_statements()

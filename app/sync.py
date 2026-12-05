@@ -545,7 +545,15 @@ def _side_entry(c, e: dict, accs: dict) -> dict:
 
 
 def questions(limit: int = ASK_LIMIT) -> list[dict]:
-    """Yapılacaklar: "Bu ikisi aynı mı?" (en yeni elle kayıttan başlayarak)."""
+    """Yapılacaklar: "Bu ikisi aynı mı?" (en yeni elle kayıttan başlayarak). Defter değişmedikçe bir kez hesaplanır
+    (her Özet açılışında tüm aday çiftler yeniden aranıyordu); yalnız defter verisine ve izleyen üyeye (visible_pair)
+    bağlı. Çağırana kopya döner."""
+    import copy
+
+    return copy.deepcopy(db._cached("sync_questions", lambda: _questions(limit), limit, db._viewer()))
+
+
+def _questions(limit: int) -> list[dict]:
     ps = [p for p in find_pairs() if not p["auto"] and visible_pair(p)]
     if not ps:
         return []
