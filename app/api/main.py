@@ -9309,6 +9309,9 @@ def _store_dekont_pdf(data: bytes) -> str | None:
 
 
 DEKONT_UNREADABLE = "Dekont okunamadı. Fotoğrafı yakından ve düz çek ya da bilgileri elle gir."
+# dekont diye gönderilen PDF kart ekstresi / hesap dökümü (metinden kesin): okunmaz, doğru yol söylenir
+DEKONT_IS_STATEMENT = ("Bu belge havale/EFT dekontu değil; kart ekstresi ya da hesap dökümü gibi görünüyor. "
+                       "Yeniden paylaşıp \"Ekstre / hesap dökümü\" olarak ekle.")
 
 
 @app.post("/api/dekont/parse")
@@ -9321,7 +9324,9 @@ def parse_dekont(file: UploadFile = File(...), ocr_text: str | None = Form(None)
     bank, is_me}}, duplicate? {entry_id, message}, debt_match? {id, person, direction, remaining, amount, full},
     dekont_file, source: metin|yapay_zeka, unreadable?, message?, charged?}. IBAN tam dönmez (son 4 hane).
     Kendi hesapları arası (gönderen = alıcı): own {from_account, to_account, side, match} (yetenek
-    own_transfer_manual); doc_direction: belgenin işlem türü (giden | gelen | null)."""
+    own_transfer_manual); doc_direction: belgenin işlem türü (giden | gelen | null).
+    PDF metni kesin kart ekstresi / hesap dökümüyse okunmaz (yapay zekâ yok, hak düşmez): {type: "dekont",
+    unreadable: true, not_transfer: true, suggest: "ekstre", message}; istemci belgeyi yükleme kuyruğuna verir."""
     data = _file_bytes(file)
     mime = file.content_type or ""
     if mime not in BILL_TYPES:
@@ -9352,7 +9357,12 @@ def _dekont_read(data: bytes, mime: str, text_hint: str = "") -> dict:
     dfile = store(photo)
     text = _pdf_text(data) if mime == "application/pdf" and hit is None else None
     fields, source = (hit["fields"], hit.get("source")) if hit is not None else (None, None)
-    if hit is None and text and (dekont_parse.is_transfer(text) or dekont.is_dekont(text)):
+    # ikinci savunma hattı: belge kesin ekstre / döküm (classify_text; dekont işareti yok) → yapay zekâya gitmez,
+    # "okunamadı" yerine doğru yol söylenir, hak düşmez
+    wrong = "ekstre" if hit is None and text and dekont_parse.classify_text(text) == "ekstre" else None
+    if wrong:
+        fields = {}
+    elif hit is None and text and (dekont_parse.is_transfer(text) or dekont.is_dekont(text)):
         try:
             fields, source = dekont_parse.fields_from_text(text), "metin"
         except ValueError:
@@ -9377,7 +9387,10 @@ def _dekont_read(data: bytes, mime: str, text_hint: str = "") -> dict:
         out["not_transfer"] = True  # model: bu bir transfer dekontu değil (istemci uyarır)
         _incidents.doc_mismatch("dekont")
     ai = source == "yapay_zeka"
-    if not (isinstance(out.get("amount"), (int, float)) and out["amount"] > 0 and out.get("date")):
+    if wrong:  # sorun kaydı: yalnız tür / yol / sebep (dekont/dekont/type_mismatch:ekstre)
+        out.update(unreadable=True, not_transfer=True, suggest=wrong, message=DEKONT_IS_STATEMENT)
+        _incidents.doc_mismatch("dekont", wrong)
+    elif not (isinstance(out.get("amount"), (int, float)) and out["amount"] > 0 and out.get("date")):
         if ai:  # yapay zekâ okuyamadı: günün ilk denemeleri ücretsiz (_mark_unreadable)
             _mark_unreadable(out, DEKONT_UNREADABLE)
         else:  # metin okuması (yapay zekâ yok): hak düşmez

@@ -24,22 +24,39 @@ _TRANSFER_MARKS = re.compile(r"G[ÖO]NDEREN|\bALICI\b|ALICI IBAN|\bFAST\b|\bEFT\
 _STRONG_MARKS = re.compile(r"G[ÖO]NDEREN|ALICI IBAN|\bFAST\b|\bEFT\b|HAVALE|PARA TRANSFER")
 # banka "fatura ödeme dekontu" da DEKONT başlığı taşır: Ödemeler akışına aittir
 _BILL_MARKS = re.compile(r"FATURA|ABONE|TESİSAT|SÖZLEŞME HESAP|KURUM KODU|SON ÖDEME")
+# Ekstre / hesap dökümü: aktarım işaretleri tek başına dekont demek değildir. Dökümün FAST/EFT satırları da
+# "GÖNDEREN:…,ALICI:…" yazar, başlığında IBAN durur (14.12: paylaşılan döküm "dekont" önerildi, okunamadı).
+# Dekont tek işlemdir: tarihle başlayan çok sayıda satır (hareket tablosu) ya da döküm / ekstre başlığı varsa dekont değil.
+_STATEMENT_HEAD = re.compile(r"HESAP HAREKET|HESAP EKSTRE|HESAP ÖZET|HESAP DÖKÜM|İŞLEM DÖKÜM|KREDİ KARTI EKSTRE")
+_ROW_DATE = re.compile(r"(?m)^[ \t]*\d{2}[./-]\d{2}[./-]\d{4}\b")
+STATEMENT_ROWS = 4  # dekontta satır başında en çok birkaç tarih olur (işlem, valör, düzenleme)
 
 
 def _up(s: str) -> str:
     return s.replace("i", "İ").replace("ı", "I").upper()
 
 
+def many_rows(text: str | None) -> bool:
+    """Hareket tablosu var mı: metnin başında tarihle başlayan en az STATEMENT_ROWS satır (ekstre / hesap dökümü)."""
+    return bool(text) and len(_ROW_DATE.findall(text[:4000])) >= STATEMENT_ROWS
+
+
 def is_transfer(text: str | None) -> bool:
     """Metin havale/EFT/FAST dekontu mu: dekont başlığı + en az bir güçlü aktarım işareti (gönderen, alıcı IBAN,
-    FAST/EFT/havale, para transferi) ya da başlıksız ama gönderen ve alıcı birlikte; fatura ödeme dekontu değil."""
+    FAST/EFT/havale, para transferi) ya da başlıksız ama gönderen ve alıcı birlikte; fatura ödeme dekontu değil.
+    Ekstre / hesap dökümü de değil: hareket tablosu (many_rows) hiçbir yolda, döküm başlığı başlıksız yolda dekont
+    saydırmaz (başlıklı yolda dekont.is_dekont başlığa zaten bakar)."""
     if not text:
         return False
     up = _up(text[:4000])
     if _BILL_MARKS.search(up):
         return False
+    if many_rows(text):
+        return False
     if dekont.is_dekont(text) and _STRONG_MARKS.search(up):
         return True
+    if _STATEMENT_HEAD.search(up[:600]):
+        return False
     return bool(re.search(r"G[ÖO]NDEREN", up) and re.search(r"\bALICI\b", up) and re.search(r"\bIBAN\b|FAST|EFT|HAVALE", up))
 
 
