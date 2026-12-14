@@ -39,7 +39,9 @@ def test_import_maps_chains_groups_and_skips_unknown():
 
 class _Gun(date):
     """Test verisi DAY tarihli; kaynak penceresi (WINDOW_DAYS) bugüne göre süzdüğü için takvim ilerleyince testler
-    kendiliğinden kırmızıya dönüyordu (15.11.2026). Bugünü DAY'e sabitle."""
+    kendiliğinden kırmızıya dönüyordu (15.11.2026). Bugünü DAY'e sabitle. Bu yalnız uygulama modüllerini dondurur: test
+    kendi date.today()'ini (gerçek gün) import_data'ya verirse KEEP_DAYS temizliği DAY tarihli satırları siler
+    (13.12.2026'da böyle kırıldı); testler bugünü DAY olarak verir."""
 
     @classmethod
     def today(cls):
@@ -53,7 +55,7 @@ def _sabit_gun(monkeypatch):
 
 
 def test_official_source_offers():
-    price_import.import_data(_data(), date.today())
+    price_import.import_data(_data(), DAY)
     got = price_sources.OfficialSource().fetch(["sut|1l", "sut|500ml"])
     by = {o["chain"]: o for o in got["sut|1l"]}
     assert by["BİM"]["price"] == 32.0 and by["A101"]["price"] == 29.0                      # şube ortancası
@@ -63,7 +65,7 @@ def test_official_source_offers():
 
 
 def test_disabled_by_default_and_needs_both_settings(client, monkeypatch):
-    price_import.import_data(_data(), date.today())
+    price_import.import_data(_data(), DAY)
     monkeypatch.delenv(price_import.URL_ENV, raising=False)
     monkeypatch.delenv(price_import.FILE_ENV, raising=False)
     assert client.get("/api/prices/groups", params={"q": "süt"}).json() == []            # varsayılan: kapalı

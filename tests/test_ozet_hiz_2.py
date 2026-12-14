@@ -20,7 +20,11 @@ from app import book, db, finance, sync, system, upcoming, zakat
 from app.parsers.base import FEE, PURCHASE, Statement, Transaction
 from tests.test_ozet_hiz import _both, _clear, dolu  # noqa: F401 - dolu: fixture
 
-TODAY = date.today()
+# Sabit gün (kartli fixture'ı uygulamayı da bu güne dondurur). Eskiden date.today() idi: veri bugüne göre kuruluyordu ama
+# "Ödemelerden sonra" ufku (finance.spend_horizon) takvim ayının sonuna bakar; kesilecek ekstrelerin son ödemesi (bugün
+# + 25 / + 32 gün) aşağı yukarı ayın son iki günü ile ilk altı gününde ufka giriyordu. Öteki günlerde pending_cards 0
+# çıktı, test_veri_bos_degil kırmızıya döndü (7.12.2026'dan beri). 2 Aralık 2026: son ödeme 27 Aralık, ufuk 31 Aralık.
+TODAY = date(2026, 12, 2)
 KART_A, KART_B = "5555***1001", "5555***2002"
 GIZLI_IZ = (KART_B, f"••{KART_B[-4:]}")  # gizli kartın yanıtlardaki yazılışları (tam maskeli numara, "••2002")
 UYE = {"id": 42, "username": "kurgu-uye", "member_of": 1}  # ortak defter üyesi (app/book.member)
@@ -42,10 +46,11 @@ def _fiyat(gram: float) -> None:
 
 
 @pytest.fixture()
-def kartli(tmpdb, monkeypatch):
-    """İki kart (ikişer ekstre: taksit, abonelik, vade farkı; son ekstreler ödenmemiş, açık dönem sürüyor), iki banka
-    hesabı ve döküm (hesap sahibi adına havaleler), kartla girilmiş harcama, ekstre satırıyla eşleşme adayı, fatura,
-    borç, maaş, kumbara, altın (fiyat system.db'de; ağ yok). Tarihler bugüne göre."""
+def kartli(tmpdb, monkeypatch, dondur):
+    """Bugün TODAY (uygulama da o güne dondurulur). İki kart (ikişer ekstre: taksit, abonelik, vade farkı; son ekstreler
+    ödenmemiş, açık dönem sürüyor), iki banka hesabı ve döküm (hesap sahibi adına havaleler), kartla girilmiş harcama, ekstre satırıyla eşleşme adayı, fatura,
+    borç, maaş, kumbara, altın (fiyat system.db'de; ağ yok). Tarihler TODAY'e göre."""
+    dondur(TODAY)
     def offline():
         raise RuntimeError("test: ağ yok")
     monkeypatch.setattr(zakat, "_download_prices", offline)
